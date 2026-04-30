@@ -1,0 +1,8 @@
+query IssuesListByState($assigneeId: ID!, $stateName: String!) {
+  issues(filter: {
+    assignee: { id: { eq: $assigneeId } },
+    state: { name: { eq: $stateName } }
+  }) {
+    nodes { id title state { name } url }
+  }
+}

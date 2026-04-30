@@ -28,10 +28,11 @@ usage() {
   echo "  list          List resources"
   echo ""
   echo "Options:"
-  echo "  -t, --title   Show title"
-  echo "  -s, --state   Show state"
-  echo "  -u, --url     Show URL"
-  echo "  -a, --all     Show all fields (default)"
+  echo "  -t, --title             Show title"
+  echo "  -s, --state             Show state"
+  echo "  -u, --url               Show URL"
+  echo "  -a, --all               Show all fields (default)"
+  echo "  -f STATE, --filter-state STATE   Filter by exact state name"
   exit 1
 }
 
@@ -54,29 +55,50 @@ esac
 
 # Parse options
 fields=()
+state_filter=""
+has_display_opt=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -t|--title) fields+=("title") ;;
-    -s|--state) fields+=("state.name") ;;
-    -u|--url) fields+=("url") ;;
-    -a|--all) fields=("id" "title" "state.name" "url") ;;
+    -t|--title) fields+=("title"); has_display_opt=true; shift ;;
+    -s|--state) fields+=("state.name"); has_display_opt=true; shift ;;
+    -u|--url) fields+=("url"); has_display_opt=true; shift ;;
+    -a|--all) fields=("id" "title" "state.name" "url"); has_display_opt=true; shift ;;
+    -f|--filter-state)
+      [[ $# -lt 2 ]] && { echo "Error: -f requires a state name" >&2; exit 1; }
+      case "$2" in
+        todo)     state_filter="Todo" ;;
+        review)   state_filter="In Review" ;;
+        progress)  state_filter="In Progress" ;;
+        release)   state_filter="To Release" ;;
+        *)         state_filter="$2" ;;
+      esac
+      shift 2
+      continue
+      ;;
     *) echo "Error: unknown option '$1'" >&2; usage ;;
   esac
-  shift
 done
 
-# Default to all fields if no options
-[[ ${#fields[@]} -eq 0 ]] && fields=("id" "title" "state.name" "url")
+# Default to all fields if no display option was passed
+if ! $has_display_opt; then
+  fields=("id" "title" "state.name" "url")
+fi
 
 # Load query
-query_file="$QUERIES_DIR/${resource}_${action}.graphql"
+if [[ -n "$state_filter" ]]; then
+  query_file="$QUERIES_DIR/${resource}_${action}_by_state.graphql"
+  variables="{\"assigneeId\": \"$LINEAR_USER_ID\", \"stateName\": \"$state_filter\"}"
+else
+  query_file="$QUERIES_DIR/${resource}_${action}.graphql"
+  variables="{\"assigneeId\": \"$LINEAR_USER_ID\"}"
+fi
+
 if [[ ! -f "$query_file" ]]; then
   echo "Error: query file not found: $query_file" >&2
   exit 1
 fi
 
 query=$(cat "$query_file")
-variables="{\"assigneeId\": \"$LINEAR_USER_ID\"}"
 
 # Build jq filter
 if [[ ${#fields[@]} -eq 1 ]]; then

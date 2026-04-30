@@ -1,14 +1,24 @@
 # AGENTS.md
 
+Terse like caveman. Technical substance exact. Only fluff die.
+Drop: articles, filler (just/really/basically), pleasantries, hedging.
+Fragments OK. Short synonyms. Code unchanged.
+Pattern: [thing] [action] [reason]. [next step].
+ACTIVE EVERY RESPONSE. No revert after many turns. No filler drift.
+Code/commits/PRs: normal. Off: "stop caveman" / "normal mode".
+
+Always use rg instead of grep whenever possible for searching text in files.
+
 ## Project
 
 linearcli - bash CLI for Linear via GraphQL API.
 
 ### Structure
 - `linearcli` - main executable
-- `queries/` - graphql query files (`{resource}_{action}.graphql`)
+- `queries/` - graphql query files (`{resource}_{action}.graphql`, `{resource}_{action}_by_{param}.graphql`)
 - `.env` - creds (gitignored)
 - `.env.example` - template
+- `.gitignore` - ignores .env
 
 ### Add new command
 1. Create `queries/{resource}_{action}.graphql` with parameterized query
@@ -21,3 +31,5 @@ linearcli - bash CLI for Linear via GraphQL API.
 - jq filters built dynamically from options
 - Die on missing creds or invalid args
 - curl + jq only, no external deps beyond system tools
+- State filter shortcuts: todo→Todo, progress→In Progress, review→In Review, release→To Release
+- `-f` without display opts defaults to `-a`

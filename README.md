@@ -42,8 +42,20 @@ Get user ID from Linear Settings → Account → Copy ID or via API.
 |--------|------------|-------------|
 | `-t`   | `--title`  | Show title |
 | `-s`   | `--state`  | Show state |
-| `-u`    | `--url`    | Show URL |
+| `-u`   | `--url`    | Show URL |
 | `-a`   | `--all`    | Show all fields (default) |
+| `-f STATE` | `--filter-state STATE` | Filter by state (accepts: todo, progress, review, release, or exact name) |
+
+**State name shortcuts:**
+
+| Shortcut | Maps to |
+|----------|---------|
+| `todo` | `Todo` |
+| `progress` | `In Progress` |
+| `review` | `In Review` |
+| `release` | `To Release` |
+
+Note: When using `-f` without display options (`-t`, `-s`, `-u`, `-a`), it defaults to showing all fields.
 
 ## Examples
 
@@ -60,4 +72,19 @@ Get user ID from Linear Settings → Account → Copy ID or via API.
 # List issues with all fields (default)
 ./linearcli i list
 ./linearcli i list -a
+
+# List only Todo issues (defaults to -a when no display option)
+./linearcli i list -f todo
+
+# List only In Progress issues with titles
+./linearcli i list -f progress -t
+
+# List only In Review issues
+./linearcli i list -f review
+
+# List only To Release issues showing all fields
+./linearcli i list -f release -a
+
+# Use exact state name (no mapping)
+./linearcli i list -f "To Release"
 ```
