@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+QUERIES_DIR="$SCRIPT_DIR/queries"
+ENV_FILE="$SCRIPT_DIR/.env"
+
+# Load .env
+if [[ ! -f "$ENV_FILE" ]]; then
+  echo "Error: .env file not found. Copy .env.example to .env and fill values." >&2
+  exit 1
+fi
+
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+
+[[ -z "${LINEAR_TOKEN:-}" ]] && { echo "Error: LINEAR_TOKEN not set in .env" >&2; exit 1; }
+[[ -z "${LINEAR_USER_ID:-}" ]] && { echo "Error: LINEAR_USER_ID not set in .env" >&2; exit 1; }
+
+# Show usage
+usage() {
+  echo "Usage: linearcli <resource> <action> [options]"
+  echo ""
+  echo "Resources:"
+  echo "  i | issues    Issue operations"
+  echo ""
+  echo "Actions:"
+  echo "  list          List resources"
+  echo ""
+  echo "Options:"
+  echo "  -t, --title   Show title"
+  echo "  -s, --state   Show state"
+  echo "  -u, --url     Show URL"
+  echo "  -a, --all     Show all fields (default)"
+  exit 1
+}
+
+[[ $# -lt 2 ]] && usage
+
+# Parse resource
+resource="${1:-}"
+case "$resource" in
+  i|issues) resource="issues" ;;
+  *) echo "Error: unknown resource '$resource'" >&2; usage ;;
+esac
+
+# Parse action
+action="${2:-}"
+shift 2
+case "$action" in
+  list) ;;
+  *) echo "Error: unknown action '$action'" >&2; usage ;;
+esac
+
+# Parse options
+fields=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -t|--title) fields+=("title") ;;
+    -s|--state) fields+=("state.name") ;;
+    -u|--url) fields+=("url") ;;
+    -a|--all) fields=("id" "title" "state.name" "url") ;;
+    *) echo "Error: unknown option '$1'" >&2; usage ;;
+  esac
+  shift
+done
+
+# Default to all fields if no options
+[[ ${#fields[@]} -eq 0 ]] && fields=("id" "title" "state.name" "url")
+
+# Load query
+query_file="$QUERIES_DIR/${resource}_${action}.graphql"
+if [[ ! -f "$query_file" ]]; then
+  echo "Error: query file not found: $query_file" >&2
+  exit 1
+fi
+
+query=$(cat "$query_file")
+variables="{\"assigneeId\": \"$LINEAR_USER_ID\"}"
+
+# Build jq filter
+if [[ ${#fields[@]} -eq 1 ]]; then
+  if [[ "${fields[0]}" == "state.name" ]]; then
+    jq_filter=".data.issues.nodes[] | .state.name"
+  else
+    jq_filter=".data.issues.nodes[] | .${fields[0]}"
+  fi
+else
+  jq_filter=".data.issues.nodes[] | {"
+  for i in "${!fields[@]}"; do
+    field="${fields[$i]}"
+    if [[ "$field" == "state.name" ]]; then
+      jq_filter+="\"state\": .state.name"
+    else
+      key="${field##*.}"
+      jq_filter+="\"$key\": .$field"
+    fi
+    [[ $i -lt $((${#fields[@]}-1)) ]] && jq_filter+=","
+  done
+  jq_filter+="}"
+fi
+
+# Execute request
+response=$(curl -s -X POST https://api.linear.app/graphql \
+  -H "Content-Type: application/json" \
+  -H "Authorization: $LINEAR_TOKEN" \
+  -d "{\"query\": $(echo "$query" | jq -Rs .), \"variables\": $variables}")
+
+# Check for GraphQL errors
+if echo "$response" | jq -e '.errors' > /dev/null 2>&1; then
+  echo "GraphQL errors:" >&2
+  echo "$response" | jq '.errors' >&2
+  exit 1
+fi
+
+# Output
+echo "$response" | jq -r "$jq_filter"

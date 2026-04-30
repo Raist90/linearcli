@@ -1,0 +1,8 @@
+query IssuesList($assigneeId: ID!) {
+  issues(filter: {
+    assignee: { id: { eq: $assigneeId } },
+    state: { name: { nin: ["Done", "Canceled"] } }
+  }) {
+    nodes { id title state { name } url }
+  }
+}
