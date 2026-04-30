@@ -1,0 +1,12 @@
+{
+  "data": {
+    "issues": {
+      "nodes": [
+        {"id": "1", "title": "Test Todo Issue", "state": {"name": "Todo"}, "url": "https://linear.app/issue/1"},
+        {"id": "2", "title": "Test Progress Issue", "state": {"name": "In Progress"}, "url": "https://linear.app/issue/2"},
+        {"id": "3", "title": "Test Review Issue", "state": {"name": "In Review"}, "url": "https://linear.app/issue/3"},
+        {"id": "4", "title": "Test Release Issue", "state": {"name": "To Release"}, "url": "https://linear.app/issue/4"}
+      ]
+    }
+  }
+}

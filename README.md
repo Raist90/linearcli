@@ -18,6 +18,31 @@ LINEAR_USER_ID=your-user-id
 Get token from Linear Settings → API → Create new personal API key.
 Get user ID from Linear Settings → Account → Copy ID or via API.
 
+## Testing
+
+Uses [BATS](https://github.com/bats-core/bats-core) (Bash Automated Testing System) with mocked HTTP responses.
+
+### Install BATS
+
+```bash
+brew install bats-core
+```
+
+### Run Tests
+
+```bash
+bats test/
+```
+
+Tests use mock curl to simulate API responses without real HTTP calls. 15 core features tested.
+
+### Test Coverage
+
+- Option parsing (`-t`, `-s`, `-u`, `-a`, `-f`)
+- State name shortcuts (`todo`, `progress`, `review`, `release`)
+- Default behaviors
+- Error handling (missing .env, invalid options/resources/actions)
+
 ## Usage
 
 ```bash

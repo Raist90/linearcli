@@ -33,3 +33,8 @@ linearcli - bash CLI for Linear via GraphQL API.
 - curl + jq only, no external deps beyond system tools
 - State filter shortcuts: todo→Todo, progress→In Progress, review→In Review, release→To Release
 - `-f` without display opts defaults to `-a`
+
+### Testing
+- BATS (bats-core) with mocked HTTP (mock curl)
+- `bats test/` runs 15 core feature tests
+- Mocks in `test/mock_curl.sh`, fixtures in `test/fixtures/`

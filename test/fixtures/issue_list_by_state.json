@@ -1,0 +1,9 @@
+{
+  "data": {
+    "issues": {
+      "nodes": [
+        {"id": "1", "title": "Test Todo Issue", "state": {"name": "Todo"}, "url": "https://linear.app/issue/1"}
+      ]
+    }
+  }
+}
