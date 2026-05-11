@@ -125,8 +125,28 @@ teardown() {
   [[ "$output" == *"Error: unknown resource"* ]]
 }
 
-@test "invalid action shows error" {
-  run ./linearcli i x
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"Error: unknown action"* ]]
+@test "issue get by id returns details" {
+  run ./linearcli i ENG-1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"title"'* ]]
+  [[ "$output" == *'"state"'* ]]
+  [[ "$output" == *'"url"'* ]]
+}
+
+@test "issue get by id sends IssueGet query" {
+  run ./linearcli i ENG-1
+  grep -q "IssueGet" "$MOCK_DIR/curl_body"
+}
+
+@test "issue get by id sends correct id variable" {
+  run ./linearcli i ENG-1
+  grep -q '"id": "ENG-1"' "$MOCK_DIR/curl_body"
+}
+
+@test "issue get by id includes all detail fields" {
+  run ./linearcli i ENG-1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"description"'* ]]
+  [[ "$output" == *'"priority"'* ]]
+  [[ "$output" == *'"assignee"'* ]]
 }

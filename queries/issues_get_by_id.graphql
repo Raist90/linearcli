@@ -1,0 +1,13 @@
+query IssueGet($id: String!) {
+  issue(id: $id) {
+    id
+    title
+    state { name }
+    url
+    description
+    priority
+    assignee { name }
+    createdAt
+    updatedAt
+  }
+}

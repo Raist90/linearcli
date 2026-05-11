@@ -34,14 +34,15 @@ brew install bats-core
 bats test/
 ```
 
-Tests use mock curl to simulate API responses without real HTTP calls. 15 core features tested.
+Tests use mock curl to simulate API responses without real HTTP calls. 18 core features tested.
 
 ### Test Coverage
 
 - Option parsing (`-t`, `-s`, `-u`, `-a`, `-f`)
 - State name shortcuts (`todo`, `progress`, `review`, `release`)
 - Default behaviors
-- Error handling (missing .env, invalid options/resources/actions)
+- Error handling (missing .env, invalid options/resources)
+- Issue get by ID (query routing, variable passing, field output)
 
 ## Usage
 
@@ -60,6 +61,7 @@ Tests use mock curl to simulate API responses without real HTTP calls. 15 core f
 | Action | Description |
 |--------|-------------|
 | list   | List resources |
+| `<id>` | Get issue details by ID (e.g. `ENG-123`) |
 
 ### Options
 
@@ -112,4 +114,7 @@ Note: When using `-f` without display options (`-t`, `-s`, `-u`, `-a`), it defau
 
 # Use exact state name (no mapping)
 ./linearcli i list -f "To Release"
+
+# Get single issue details by ID
+./linearcli i ENG-123
 ```

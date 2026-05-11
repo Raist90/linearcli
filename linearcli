@@ -26,6 +26,7 @@ usage() {
   echo ""
   echo "Actions:"
   echo "  list          List resources"
+  echo "  <id>          Get issue details by ID (e.g. ENG-123)"
   echo ""
   echo "Options:"
   echo "  -t, --title             Show title"
@@ -47,11 +48,42 @@ esac
 
 # Parse action
 action="${2:-}"
+issue_id=""
 shift 2
 case "$action" in
   list) ;;
-  *) echo "Error: unknown action '$action'" >&2; usage ;;
+  *)
+    issue_id="$action"
+    action="get"
+    ;;
 esac
+
+# Handle single issue lookup
+if [[ "$action" == "get" ]]; then
+  query_file="$QUERIES_DIR/issues_get_by_id.graphql"
+  variables="{\"id\": \"$issue_id\"}"
+
+  if [[ ! -f "$query_file" ]]; then
+    echo "Error: query file not found: $query_file" >&2
+    exit 1
+  fi
+
+  query=$(cat "$query_file")
+
+  response=$(curl -s -X POST https://api.linear.app/graphql \
+    -H "Content-Type: application/json" \
+    -H "Authorization: $LINEAR_TOKEN" \
+    -d "{\"query\": $(echo "$query" | jq -Rs .), \"variables\": $variables}")
+
+  if echo "$response" | jq -e '.errors' > /dev/null 2>&1; then
+    echo "GraphQL errors:" >&2
+    echo "$response" | jq '.errors' >&2
+    exit 1
+  fi
+
+  echo "$response" | jq -r '.data.issue | {id, title, state: .state.name, url, description, priority, assignee: .assignee.name, createdAt, updatedAt}'
+  exit 0
+fi
 
 # Parse options
 fields=()

@@ -19,7 +19,9 @@ done
 echo "$body" > "$MOCK_DIR/curl_body"
 
 # Return fixture based on query content
-if echo "$body" | grep -q "IssuesListByState"; then
+if echo "$body" | grep -q "IssueGet"; then
+  cat "$FIXTURE_DIR/issue_get.json"
+elif echo "$body" | grep -q "IssuesListByState"; then
   cat "$FIXTURE_DIR/issue_list_by_state.json"
 else
   cat "$FIXTURE_DIR/issue_list.json"

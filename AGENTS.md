@@ -36,5 +36,5 @@ linearcli - bash CLI for Linear via GraphQL API.
 
 ### Testing
 - BATS (bats-core) with mocked HTTP (mock curl)
-- `bats test/` runs 15 core feature tests
+- `bats test/` runs 18 core feature tests
 - Mocks in `test/mock_curl.sh`, fixtures in `test/fixtures/`

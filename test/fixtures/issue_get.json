@@ -1,0 +1,15 @@
+{
+  "data": {
+    "issue": {
+      "id": "ENG-1",
+      "title": "Test Issue",
+      "state": {"name": "In Progress"},
+      "url": "https://linear.app/issue/ENG-1",
+      "description": "A test issue description",
+      "priority": 2,
+      "assignee": {"name": "Test User"},
+      "createdAt": "2024-01-01T00:00:00Z",
+      "updatedAt": "2024-01-02T00:00:00Z"
+    }
+  }
+}
