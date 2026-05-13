@@ -1,171 +1,262 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-QUERIES_DIR="$SCRIPT_DIR/queries"
-ENV_FILE="${ENV_FILE:-$SCRIPT_DIR/.env}"
+declare -r PROGNAME=$(basename "$0")
+declare -r PROGDIR=$(cd "$(dirname "$0")" && pwd)
+declare -r ARGS="$@"
+declare -r QUERIES_DIR="$PROGDIR/queries"
+declare -r ENV_FILE="${ENV_FILE:-$PROGDIR/.env}"
 
-# Load .env
-if [[ ! -f "$ENV_FILE" ]]; then
-  echo "Error: .env file not found. Copy .env.example to .env and fill values." >&2
-  exit 1
-fi
+# Mutable globals set by load_env(), consumed by graphql_request()
+LINEAR_TOKEN=""
+LINEAR_USER_ID=""
 
-# shellcheck disable=SC1090
-source "$ENV_FILE"
+# Mutable globals set by cmdline(), consumed by main()
+RESOURCE=""
+ACTION=""
+ISSUE_ID=""
+STATE_FILTER=""
+declare -a FIELDS=()
+HAS_DISPLAY_OPT=false
 
-[[ -z "${LINEAR_TOKEN:-}" ]] && { echo "Error: LINEAR_TOKEN not set in .env" >&2; exit 1; }
-[[ -z "${LINEAR_USER_ID:-}" ]] && { echo "Error: LINEAR_USER_ID not set in .env" >&2; exit 1; }
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
-# Show usage
-usage() {
-  echo "Usage: linearcli <resource> <action> [options]"
-  echo ""
-  echo "Resources:"
-  echo "  i | issues    Issue operations"
-  echo ""
-  echo "Actions:"
-  echo "  list          List resources"
-  echo "  <id>          Get issue details by ID (e.g. ENG-123)"
-  echo ""
-  echo "Options:"
-  echo "  -t, --title             Show title"
-  echo "  -s, --state             Show state"
-  echo "  -u, --url               Show URL"
-  echo "  -a, --all               Show all fields (default)"
-  echo "  -f STATE, --filter-state STATE   Filter by exact state name"
-  exit 1
+die() {
+    local msg=$1
+    printf 'Error: %s\n' "$msg" >&2
+    exit 1
 }
 
-[[ $# -lt 2 ]] && usage
+usage() {
+    cat << EOF
+usage: $PROGNAME <resource> <action> [options]
 
-# Parse resource
-resource="${1:-}"
-case "$resource" in
-  i|issues) resource="issues" ;;
-  *) echo "Error: unknown resource '$resource'" >&2; usage ;;
-esac
+Resources:
+  i | issues    Issue operations
 
-# Parse action
-action="${2:-}"
-issue_id=""
-shift 2
-case "$action" in
-  list) ;;
-  *)
-    issue_id="$action"
-    action="get"
-    ;;
-esac
+Actions:
+  list          List issues assigned to you
+  <id>          Get issue details by ID (e.g. ENG-123)
 
-# Handle single issue lookup
-if [[ "$action" == "get" ]]; then
-  query_file="$QUERIES_DIR/issues_get_by_id.graphql"
-  variables="{\"id\": \"$issue_id\"}"
+Options:
+  -t, --title                      Show title
+  -s, --state                      Show state
+  -u, --url                        Show URL
+  -a, --all                        Show all fields (default)
+  -f, --filter-state STATE         Filter by state (todo, progress, review, release, or exact name)
+  -h, --help                       Show this help
 
-  if [[ ! -f "$query_file" ]]; then
-    echo "Error: query file not found: $query_file" >&2
+Examples:
+  $PROGNAME i list
+  $PROGNAME i list -t -s
+  $PROGNAME i list -f todo
+  $PROGNAME i ENG-123
+EOF
     exit 1
-  fi
+}
 
-  query=$(cat "$query_file")
+# ---------------------------------------------------------------------------
+# Environment
+# ---------------------------------------------------------------------------
 
-  response=$(curl -s -X POST https://api.linear.app/graphql \
-    -H "Content-Type: application/json" \
-    -H "Authorization: $LINEAR_TOKEN" \
-    -d "{\"query\": $(echo "$query" | jq -Rs .), \"variables\": $variables}")
+load_env() {
+    [[ -f "$ENV_FILE" ]] || die ".env file not found. Copy .env.example to .env and fill values."
+    LINEAR_TOKEN=$(grep '^LINEAR_TOKEN=' "$ENV_FILE" | cut -d= -f2-)
+    LINEAR_USER_ID=$(grep '^LINEAR_USER_ID=' "$ENV_FILE" | cut -d= -f2-)
+    if [[ -z "$LINEAR_TOKEN" ]]; then die "LINEAR_TOKEN not set in .env"; fi
+    if [[ -z "$LINEAR_USER_ID" ]]; then die "LINEAR_USER_ID not set in .env"; fi
+}
 
-  if echo "$response" | jq -e '.errors' > /dev/null 2>&1; then
-    echo "GraphQL errors:" >&2
-    echo "$response" | jq '.errors' >&2
-    exit 1
-  fi
+# ---------------------------------------------------------------------------
+# Predicates
+# ---------------------------------------------------------------------------
 
-  echo "$response" | jq -r '.data.issue | {id, title, state: .state.name, url, description, priority, assignee: .assignee.name, createdAt, updatedAt}'
-  exit 0
-fi
+is_file() {
+    local path=$1
+    [[ -f "$path" ]]
+}
 
-# Parse options
-fields=()
-state_filter=""
-has_display_opt=false
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -t|--title) fields+=("title"); has_display_opt=true; shift ;;
-    -s|--state) fields+=("state.name"); has_display_opt=true; shift ;;
-    -u|--url) fields+=("url"); has_display_opt=true; shift ;;
-    -a|--all) fields=("id" "title" "state.name" "url"); has_display_opt=true; shift ;;
-    -f|--filter-state)
-      [[ $# -lt 2 ]] && { echo "Error: -f requires a state name" >&2; exit 1; }
-      case "$2" in
-        todo)     state_filter="Todo" ;;
-        review)   state_filter="In Review" ;;
-        progress)  state_filter="In Progress" ;;
-        release)   state_filter="To Release" ;;
-        *)         state_filter="$2" ;;
-      esac
-      shift 2
-      continue
-      ;;
-    *) echo "Error: unknown option '$1'" >&2; usage ;;
-  esac
-done
+# ---------------------------------------------------------------------------
+# State normalization
+# ---------------------------------------------------------------------------
 
-# Default to all fields if no display option was passed
-if ! $has_display_opt; then
-  fields=("id" "title" "state.name" "url")
-fi
+normalize_state() {
+    local input=$1
+    case "$input" in
+        todo)     printf 'Todo' ;;
+        progress) printf 'In Progress' ;;
+        review)   printf 'In Review' ;;
+        release)  printf 'To Release' ;;
+        *)        printf '%s' "$input" ;;
+    esac
+}
 
-# Load query
-if [[ -n "$state_filter" ]]; then
-  query_file="$QUERIES_DIR/${resource}_${action}_by_state.graphql"
-  variables="{\"assigneeId\": \"$LINEAR_USER_ID\", \"stateName\": \"$state_filter\"}"
-else
-  query_file="$QUERIES_DIR/${resource}_${action}.graphql"
-  variables="{\"assigneeId\": \"$LINEAR_USER_ID\"}"
-fi
+# ---------------------------------------------------------------------------
+# jq filter builder
+# ---------------------------------------------------------------------------
 
-if [[ ! -f "$query_file" ]]; then
-  echo "Error: query file not found: $query_file" >&2
-  exit 1
-fi
+build_jq_filter() {
+    local i field key filter
 
-query=$(cat "$query_file")
-
-# Build jq filter
-if [[ ${#fields[@]} -eq 1 ]]; then
-  if [[ "${fields[0]}" == "state.name" ]]; then
-    jq_filter=".data.issues.nodes[] | .state.name"
-  else
-    jq_filter=".data.issues.nodes[] | .${fields[0]}"
-  fi
-else
-  jq_filter=".data.issues.nodes[] | {"
-  for i in "${!fields[@]}"; do
-    field="${fields[$i]}"
-    if [[ "$field" == "state.name" ]]; then
-      jq_filter+="\"state\": .state.name"
-    else
-      key="${field##*.}"
-      jq_filter+="\"$key\": .$field"
+    if (( ${#FIELDS[@]} == 1 )); then
+        if [[ "${FIELDS[0]}" == "state.name" ]]; then
+            printf '.data.issues.nodes[] | .state.name'
+        else
+            printf '.data.issues.nodes[] | .%s' "${FIELDS[0]}"
+        fi
+        return
     fi
-    [[ $i -lt $((${#fields[@]}-1)) ]] && jq_filter+=","
-  done
-  jq_filter+="}"
-fi
 
-# Execute request
-response=$(curl -s -X POST https://api.linear.app/graphql \
-  -H "Content-Type: application/json" \
-  -H "Authorization: $LINEAR_TOKEN" \
-  -d "{\"query\": $(echo "$query" | jq -Rs .), \"variables\": $variables}")
+    filter=".data.issues.nodes[] | {"
+    for i in "${!FIELDS[@]}"; do
+        field="${FIELDS[$i]}"
+        if [[ "$field" == "state.name" ]]; then
+            filter+="\"state\": .state.name"
+        else
+            key="${field##*.}"
+            filter+="\"$key\": .$field"
+        fi
+        (( i < ${#FIELDS[@]} - 1 )) && filter+=","
+    done
+    filter+="}"
+    printf '%s' "$filter"
+}
 
-# Check for GraphQL errors
-if echo "$response" | jq -e '.errors' > /dev/null 2>&1; then
-  echo "GraphQL errors:" >&2
-  echo "$response" | jq '.errors' >&2
-  exit 1
-fi
+# ---------------------------------------------------------------------------
+# HTTP
+# ---------------------------------------------------------------------------
 
-# Output
-echo "$response" | jq -r "$jq_filter"
+graphql_request() {
+    local query_file=$1
+    local variables=$2
+    local query response
+
+    is_file "$query_file" || die "query file not found: $query_file"
+    query=$(cat "$query_file")
+
+    response=$(curl -s -X POST https://api.linear.app/graphql \
+        -H "Content-Type: application/json" \
+        -H "Authorization: $LINEAR_TOKEN" \
+        -d "{\"query\": $(printf '%s' "$query" | jq -Rs .), \"variables\": $variables}")
+
+    if printf '%s' "$response" | jq -e '.errors' > /dev/null 2>&1; then
+        printf 'GraphQL errors:\n' >&2
+        printf '%s' "$response" | jq '.errors' >&2
+        exit 1
+    fi
+
+    printf '%s' "$response"
+}
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+
+handle_get() {
+    local issue_id=$1
+    local query_file="$QUERIES_DIR/issues_get_by_id.graphql"
+    local variables="{\"id\": \"$issue_id\"}"
+    local response
+
+    response=$(graphql_request "$query_file" "$variables")
+    printf '%s' "$response" \
+        | jq -r '.data.issue | {id, title, state: .state.name, url, description, priority, assignee: .assignee.name, createdAt, updatedAt}'
+}
+
+handle_list() {
+    local query_file variables jq_filter response
+
+    if [[ -n "$STATE_FILTER" ]]; then
+        query_file="$QUERIES_DIR/issues_list_by_state.graphql"
+        variables="{\"assigneeId\": \"$LINEAR_USER_ID\", \"stateName\": \"$STATE_FILTER\"}"
+    else
+        query_file="$QUERIES_DIR/issues_list.graphql"
+        variables="{\"assigneeId\": \"$LINEAR_USER_ID\"}"
+    fi
+
+    jq_filter=$(build_jq_filter)
+    response=$(graphql_request "$query_file" "$variables")
+    printf '%s' "$response" | jq -r "$jq_filter"
+}
+
+# ---------------------------------------------------------------------------
+# Argument parsing
+# ---------------------------------------------------------------------------
+
+cmdline() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -t|--title)
+                FIELDS+=("title")
+                HAS_DISPLAY_OPT=true
+                shift
+                ;;
+            -s|--state)
+                FIELDS+=("state.name")
+                HAS_DISPLAY_OPT=true
+                shift
+                ;;
+            -u|--url)
+                FIELDS+=("url")
+                HAS_DISPLAY_OPT=true
+                shift
+                ;;
+            -a|--all)
+                FIELDS=("id" "title" "state.name" "url")
+                HAS_DISPLAY_OPT=true
+                shift
+                ;;
+            -f|--filter-state)
+                if [[ $# -lt 2 ]]; then die "-f requires a state name"; fi
+                STATE_FILTER=$(normalize_state "$2")
+                shift 2
+                ;;
+            -h|--help)
+                usage
+                ;;
+            *)
+                die "unknown option '$1'"
+                ;;
+        esac
+    done
+
+    if ! $HAS_DISPLAY_OPT; then
+        FIELDS=("id" "title" "state.name" "url")
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+main() {
+    load_env
+
+    if [[ $# -lt 2 ]]; then usage; fi
+
+    RESOURCE="$1"; shift
+    case "$RESOURCE" in
+        i|issues) RESOURCE="issues" ;;
+        *) die "unknown resource '$RESOURCE'" ;;
+    esac
+
+    ACTION="$1"; shift
+    case "$ACTION" in
+        list) ;;
+        *)
+            ISSUE_ID="$ACTION"
+            ACTION="get"
+            ;;
+    esac
+
+    cmdline "$@"
+
+    case "$ACTION" in
+        get)  handle_get "$ISSUE_ID" ;;
+        list) handle_list ;;
+    esac
+}
+
+main "$@"
